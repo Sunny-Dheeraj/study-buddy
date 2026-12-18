@@ -1,4 +1,4 @@
-# Little Lilac by Akshu
+# study buddy
 
 A college planner and study companion with a timetable, attendance, study timer, exams and marks, notes, practice, study rooms, animated buddies, and star rewards.
 
