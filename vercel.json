@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "web",
+  "functions": {
+    "api/cloud.py": { "maxDuration": 45, "includeFiles": "{server.py,cloud_store.py}" }
+  },
+  "rewrites": [
+    { "source": "/api/:operation(status|workspace|extract|chat|rooms)", "destination": "/api/cloud?operation=:operation" },
+    { "source": "/robots.txt", "destination": "/api/cloud?operation=robots" },
+    { "source": "/sitemap.xml", "destination": "/api/cloud?operation=sitemap" }
+  ],
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Content-Type-Options", "value": "nosniff" },
+      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+    ] }
+  ]
+}

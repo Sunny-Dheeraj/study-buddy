@@ -1,0 +1,16 @@
+.study-buddy/
+__pycache__/
+.venv/
+.env
+.env.*
+.vercel/
+.firebaserc
+firebase-service-account*.json
+
+node_modules/
+dist/
+.firebase/
+firebase-debug*.log
+
+firestore-debug*.log
+make_hackathon_docs.mjs

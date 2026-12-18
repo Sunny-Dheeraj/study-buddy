@@ -1,0 +1,68 @@
+rules_version = '2';
+// studentWorkspaces/{uid}: private serialized planner, revision.
+// sharedRooms/{randomCode}: shared title/goal/meeting, immutable host uid.
+// sharedRooms/{code}/members/{uid}: display name, check_ins, lastCheck, checkedAt.
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+  function owner(uid) { return signedIn() && request.auth.uid == uid; }
+  function validPlanner() {
+   let d=request.resource.data;
+   return d.keys().hasOnly(['planner','revision']) && d.planner is string && d.planner.size() <= 750000 && d.revision is int && d.revision > 0;
+  }
+  match /studentWorkspaces/{uid} {
+   allow get: if owner(uid);
+   allow list: if false;
+   allow delete: if owner(uid);
+   allow create: if owner(uid) && validPlanner() && request.resource.data.revision == 1;
+   allow update: if owner(uid) && validPlanner() && request.resource.data.revision == resource.data.revision + 1;
+  }
+  // A student's own Gemini key is separate from planner backups and other users.
+  match /privateGeminiKeys/{uid} {
+   allow get: if owner(uid);
+   allow list: if false;
+   allow create, update: if owner(uid) && request.resource.data.keys().hasOnly(['key'])
+    && request.resource.data.key is string && request.resource.data.key.size() >= 30
+    && request.resource.data.key.size() <= 500;
+   allow delete: if owner(uid);
+  }
+  function validRoom() {
+   let d=request.resource.data;
+   return d.keys().hasOnly(['title','goal','meeting','host']) && d.title is string && d.title.size() > 0 && d.title.size() <= 70
+    && d.goal is string && d.goal.size() <= 180 && d.meeting is string && d.meeting.size() <= 30 && d.host is string;
+  }
+  function member(code) { return signedIn() && exists(/databases/$(database)/documents/sharedRooms/$(code)/members/$(request.auth.uid)); }
+  match /sharedRooms/{code} {
+   allow get: if member(code);
+   allow list: if false;
+   allow create: if signedIn() && code.matches('^[A-F0-9]{10}$') && validRoom() && request.resource.data.host == request.auth.uid;
+   allow update: if signedIn() && resource.data.host == request.auth.uid && validRoom() && request.resource.data.host == resource.data.host;
+   match /members/{uid} {
+    function validMember() {
+     let d=request.resource.data;
+     return d.keys().hasOnly(['name','check_ins','lastCheck','checkedAt']) && d.name is string && d.name.size() > 0 && d.name.size() <= 35
+      && d.check_ins is int && d.check_ins >= 0 && d.lastCheck is string && d.lastCheck.size() <= 10 && d.checkedAt is timestamp;
+    }
+    allow get: if owner(uid) || member(code);
+    allow list: if member(code);
+    allow create: if owner(uid) && exists(/databases/$(database)/documents/sharedRooms/$(code)) && validMember()
+     && request.resource.data.check_ins == 0 && request.resource.data.lastCheck == '' && request.resource.data.checkedAt == timestamp.date(1970,1,1);
+    allow update: if owner(uid) && validMember() && request.resource.data.check_ins == resource.data.check_ins + 1
+     && request.resource.data.name == resource.data.name && request.resource.data.checkedAt == request.time
+     && request.time >= resource.data.checkedAt + duration.value(20,'h');
+    allow delete: if owner(uid);
+   }
+   match /messages/{messageId} {
+    allow get, list: if member(code);
+    allow create: if member(code) && request.resource.data.keys().hasOnly(['uid','name','text','createdAt'])
+     && request.resource.data.uid == request.auth.uid
+     && request.resource.data.name == get(/databases/$(database)/documents/sharedRooms/$(code)/members/$(request.auth.uid)).data.name
+     && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+     && request.resource.data.createdAt == request.time;
+    allow update: if false;
+    allow delete: if member(code) && resource.data.uid == request.auth.uid;
+   }
+  }
+  match /{document=**} { allow read, write: if false; }
+ }
+}

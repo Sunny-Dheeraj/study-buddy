@@ -1,0 +1,64 @@
+import {test,after,before} from 'node:test';
+import {readFile} from 'node:fs/promises';
+import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
+import {doc,getDoc,setDoc,addDoc,collection,getDocs,updateDoc,deleteDoc,Timestamp,serverTimestamp} from 'firebase/firestore';
+let env;
+const verified={email_verified:true};
+before(async()=>{env=await initializeTestEnvironment({projectId:'demo-study-buddy',firestore:{rules:await readFile('firestore.rules','utf8')}});});
+after(async()=>{await env?.cleanup();});
+test('private planners deny strangers, unverified users, enumeration and revision forgery',async()=>{
+ const alice=env.authenticatedContext('alice',verified).firestore(),bob=env.authenticatedContext('bob',verified).firestore();
+ const anon=env.unauthenticatedContext().firestore(),unverified=env.authenticatedContext('eve',{email_verified:false}).firestore();
+ await assertSucceeds(setDoc(doc(alice,'studentWorkspaces/alice'),{planner:'{"name":"Alice"}',revision:1}));
+ await assertSucceeds(getDoc(doc(alice,'studentWorkspaces/alice')));
+ for(const db of [bob,anon,unverified]) {
+  await assertFails(getDoc(doc(db,'studentWorkspaces/alice')));
+  await assertFails(setDoc(doc(db,'studentWorkspaces/alice'),{planner:'stolen',revision:2}));
+ }
+ await assertFails(getDocs(collection(alice,'studentWorkspaces')));
+ await assertFails(updateDoc(doc(alice,'studentWorkspaces/alice'),{revision:8}));
+ await assertFails(updateDoc(doc(alice,'studentWorkspaces/alice'),{revision:2,admin:true}));
+ await assertSucceeds(updateDoc(doc(alice,'studentWorkspaces/alice'),{revision:2,planner:'{}'}));
+ await assertFails(deleteDoc(doc(bob,'studentWorkspaces/alice')));
+ await assertSucceeds(deleteDoc(doc(alice,'studentWorkspaces/alice')));
+});
+test('rooms share only with invite members; no global lists, forged owners or peer edits',async()=>{
+ const a=env.authenticatedContext('host',verified).firestore(),b=env.authenticatedContext('guest',verified).firestore();
+ const room='sharedRooms/AABBCCDDEE';
+ await assertSucceeds(setDoc(doc(a,room),{title:'Revision',goal:'',meeting:'',host:'host'}));
+ await assertFails(getDoc(doc(b,room)));
+ await assertFails(getDocs(collection(b,'sharedRooms')));
+ await assertFails(updateDoc(doc(b,room),{host:'guest'}));
+ const member={name:'Student',check_ins:0,lastCheck:'',checkedAt:Timestamp.fromMillis(0)};
+ await assertSucceeds(setDoc(doc(a,room+'/members/host'),member));
+ await assertSucceeds(setDoc(doc(b,room+'/members/guest'),member));
+ await assertSucceeds(getDoc(doc(b,room)));
+ await assertSucceeds(getDocs(collection(b,room+'/members')));
+ await assertFails(updateDoc(doc(b,room),{goal:'Hacked'}));
+ await assertFails(updateDoc(doc(a,room),{host:'guest'}));
+ await assertFails(updateDoc(doc(b,room+'/members/host'),{name:'Changed'}));
+ await assertSucceeds(updateDoc(doc(b,room+'/members/guest'),{check_ins:1,lastCheck:'2026-12-17',checkedAt:serverTimestamp()}));
+ await assertFails(updateDoc(doc(b,room+'/members/guest'),{check_ins:2,lastCheck:'2026-12-18',checkedAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(b,'unexpected/data'),{leak:true}));
+});
+test('room chat is readable only by members and posts cannot impersonate another member',async()=>{
+ const host=env.authenticatedContext('chat-host',verified).firestore();
+ const guest=env.authenticatedContext('chat-guest',verified).firestore();
+ const stranger=env.authenticatedContext('stranger',verified).firestore();
+ const path='sharedRooms/ABCDEF1234';
+ await assertSucceeds(setDoc(doc(host,path),{title:'Study room',goal:'',meeting:'',host:'chat-host'}));
+ const member={name:'Student',check_ins:0,lastCheck:'',checkedAt:Timestamp.fromMillis(0)};
+ await assertSucceeds(setDoc(doc(host,path+'/members/chat-host'),member));
+ await assertSucceeds(setDoc(doc(guest,path+'/members/chat-guest'),member));
+ const messages=collection(host,path+'/messages');
+ const entry=await assertSucceeds(addDoc(messages,{uid:'chat-host',name:'Student',text:'Hello',createdAt:serverTimestamp()}));
+ await assertSucceeds(getDocs(collection(guest,path+'/messages')));
+ await assertFails(getDocs(collection(stranger,path+'/messages')));
+ await assertFails(getDoc(doc(stranger,path+'/messages/'+entry.id)));
+ await assertFails(addDoc(collection(guest,path+'/messages'),{uid:'chat-host',name:'Student',text:'Forged',createdAt:serverTimestamp()}));
+ await assertFails(addDoc(collection(guest,path+'/messages'),{uid:'chat-guest',name:'Other',text:'Forged',createdAt:serverTimestamp()}));
+ await assertFails(deleteDoc(doc(guest,path+'/messages/'+entry.id)));
+ await assertSucceeds(deleteDoc(doc(host,path+'/messages/'+entry.id)));
+ await assertFails(deleteDoc(doc(guest,path+'/members/chat-host')));
+ await assertSucceeds(deleteDoc(doc(guest,path+'/members/chat-guest')));
+});

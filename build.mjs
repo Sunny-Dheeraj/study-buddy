@@ -1,0 +1,14 @@
+import {build} from 'esbuild';
+import {mkdir,cp,readFile,writeFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+await mkdir('dist',{recursive:true});
+await build({entryPoints:['web/app.js'],bundle:true,format:'esm',outfile:'dist/app.js',minify:true,target:'es2022'});
+for(const name of ['index.html','style.css','assets']) await cp(`web/${name}`,`dist/${name}`,{recursive:true});
+const hash=createHash('sha256').update(await readFile('dist/app.js')).digest('hex').slice(0,12);
+await cp('dist/app.js',`dist/app-${hash}.js`);
+await writeFile('dist/index.html',(await readFile('web/index.html','utf8')).replace('src="/app.js"',`src="/app-${hash}.js"`).replace('href="/style.css"',`href="/style.css?v=${hash}"`));
+await cp('node_modules/pdfjs-dist/build/pdf.worker.min.mjs','dist/pdf.worker.min.mjs');
+await cp('firebase-web-config.json','dist/firebase-web-config.json');
+await cp('hosting-settings.json','dist/hosting-settings.json');
+await writeFile('dist/robots.txt','User-agent: *\nAllow: /\n');
+console.log('Built dist: public web assets only. No local keys, server files, or database included.');

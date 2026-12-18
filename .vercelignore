@@ -1,0 +1,6 @@
+.study-buddy/
+__pycache__/
+.venv/
+.env*
+*.docx
+*.cmd

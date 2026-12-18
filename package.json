@@ -1,0 +1,20 @@
+{
+  "name": "study-buddy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/study-flows.test.mjs",
+    "test:rules": "node --test tests/firestore.test.mjs"
+  },
+  "dependencies": {
+    "fflate": "latest",
+    "firebase": "latest",
+    "pdfjs-dist": "latest",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "latest",
+    "esbuild": "latest"
+  }
+}
